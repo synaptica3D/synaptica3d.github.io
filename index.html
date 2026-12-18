@@ -73,6 +73,19 @@ input[type=search]{width:100%;background:#0b1222;border:1px solid var(--line);co
 .steps .num{width:22px;height:22px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;font-size:11px;flex:none}
 .steps .item.on .num{background:var(--accent);color:#06221d;border-color:var(--accent)}
 .legend{display:grid;grid-template-columns:auto 1fr;gap:6px 9px;align-items:center;font-size:13px}
+/* quiz */
+.qz .qprog{display:flex;gap:4px;margin:2px 0 14px}
+.qz .qprog i{flex:1;height:4px;border-radius:2px;background:var(--line)}
+.qz .qprog i.ok{background:var(--accent)}.qz .qprog i.no{background:#ff6b81}.qz .qprog i.cur{background:#3b4d75}
+.qz .qq{font-size:15px;font-weight:500;margin:0 0 12px;color:var(--text)}
+.qz .opt{display:block;width:100%;text-align:left;background:var(--panel2);border:1px solid var(--line);color:var(--text);font:14px/1.4 Inter,sans-serif;padding:9px 11px;border-radius:8px;margin-bottom:7px;cursor:pointer}
+.qz .opt:hover:not(:disabled){border-color:#3b4d75}
+.qz .opt:disabled{cursor:default}
+.qz .opt.ok{border-color:var(--accent);background:rgba(94,234,212,.12)}
+.qz .opt.no{border-color:#ff6b81;background:rgba(255,107,129,.12)}
+.qz .why{margin:12px 0;padding:10px 12px;border-radius:0 8px 8px 0;font-size:13px;border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 9%,transparent);color:#cfd7e8}
+.qz .why b{color:var(--c)}
+.qz .score{font-family:Fraunces,serif;font-size:44px;line-height:1;margin:6px 0 4px}
 /* history */
 #history,#about{height:calc(100vh - 58px);overflow-y:auto;display:none;padding:34px 24px 60px}
 #history.on,#about.on{display:block}
@@ -143,7 +156,7 @@ input[type=search]{width:100%;background:#0b1222;border:1px solid var(--line);co
   <h2>What's inside</h2>
   <div class="grid">
     <div class="card" data-go="history"><h3>History</h3><p>From ancient Egypt to optogenetics: the people and experiments that built the field.</p></div>
-    <div class="card" data-go="action-potential"><h3>Action Potential</h3><p>Fire an axon, watch ions cross the membrane, and see why the signal is all-or-none.</p></div>
+    <div class="card" data-go="action-potential"><h3>Action Potential</h3><p>Fire an axon, watch ions cross the membrane, and see why the signal is all-or-none. Then test yourself with a quiz.</p></div>
     <div class="card" data-go="neurons"><h3>Types of Neurons</h3><p>Five neuron shapes in 3D, with every part clickable and a signal you can fire.</p></div>
   </div>
   <h2>How to use it</h2>
@@ -294,6 +307,47 @@ function showInfo(o){
   if(o.extra)h+=o.extra;
   if(o.fact)h+=`<div class="fact"><b>Quick fact:</b> ${o.fact}</div>`;
   info.innerHTML=h;info.scrollTop=0;
+}
+
+/* quiz engine (shown in the info panel; reusable by any tab) */
+const QZ={};
+function quizBtnLabel(key){const Q=QZ[key],st=Q.st;if(!st)return `📝 Take the quiz (${Q.qs.length} questions)`;if(st.i>=Q.qs.length)return '📝 See quiz results';return `📝 Resume quiz (${st.i+1}/${Q.qs.length})`;}
+function syncQuizBtn(key){const b=QZ[key].btn;if(b)b.textContent=quizBtnLabel(key);}
+function openQuiz(key,restart){
+  const Q=QZ[key];
+  if(restart||!Q.st){Q.st={i:0,ans:[]};gcTrack('quiz-'+key+'-start','Quiz start: '+Q.title,true);}
+  renderQuiz(key);
+  if(window.matchMedia('(max-width:1150px)').matches)info.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function renderQuiz(key){
+  const Q=QZ[key],st=Q.st,n=Q.qs.length,c=Q.color||'#5eead4';
+  const prog=`<div class="qprog">${Q.qs.map((q,j)=>`<i class="${st.ans[j]!=null?(st.ans[j]===q.a?'ok':'no'):(j===st.i?'cur':'')}"></i>`).join('')}</div>`;
+  let h=`<div class="qz"><div class="tag" style="--c:${c}">${Q.group}</div><h2>${Q.title}</h2>${prog}`;
+  if(st.i>=n){
+    const sc=Q.qs.reduce((s,q,j)=>s+(st.ans[j]===q.a?1:0),0);
+    const msg=sc===n?(Q.perfect||'Perfect score!'):sc>=n*0.75?'Nice work. Review the ones you missed below.':sc>=n*0.5?'Getting there. Replay the model and try the missed ones again.':'Worth another look. Step through the model slowly (try Pause) and retry.';
+    h+=`<div class="score">${sc}/${n}</div><p class="lead">${msg}</p>`;
+    const missed=Q.qs.map((q,j)=>[q,j]).filter(([q,j])=>st.ans[j]!==q.a);
+    if(missed.length)h+=`<h4>Review</h4>`+missed.map(([q])=>`<div class="why" style="--c:#ff6b81"><p style="margin:0 0 6px;color:var(--text)">${q.q}</p><b>Answer:</b> ${q.opts[q.a]}<br><span class="muted">${q.why}</span></div>`).join('');
+    h+=`<div class="btns" style="margin-top:14px"><button class="btn big" data-q="retry">↻ Try again</button><button class="btn" data-q="back">Back to the model</button></div></div>`;
+    info.innerHTML=h;info.scrollTop=0;
+  }else{
+    const q=Q.qs[st.i],a=st.ans[st.i],done=a!=null;
+    h+=`<p class="muted" style="font-size:12px;margin:0 0 4px">Question ${st.i+1} of ${n}</p><p class="qq">${q.q}</p>`;
+    h+=q.opts.map((o,k)=>`<button class="opt${done&&k===q.a?' ok':''}${done&&k===a&&a!==q.a?' no':''}" data-k="${k}"${done?' disabled':''}>${String.fromCharCode(65+k)}. ${o}</button>`).join('');
+    if(done)h+=`<div class="why" style="--c:${a===q.a?'#5eead4':'#ff6b81'}"><b>${a===q.a?'Correct!':'Not quite.'}</b> ${q.why}</div><div class="btns"><button class="btn big" data-q="next">${st.i+1<n?'Next question →':'See my score →'}</button><button class="btn" data-q="back">Back to the model</button></div>`;
+    else h+=`<div class="btns" style="margin-top:6px"><button class="btn" data-q="back">Back to the model</button></div>`;
+    h+='</div>';
+    const keep=info.scrollTop;info.innerHTML=h;info.scrollTop=done?keep:0;
+  }
+  info.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{if(st.ans[st.i]!=null)return;st.ans[st.i]=+b.dataset.k;renderQuiz(key);});
+  info.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{const w=b.dataset.q;
+    if(w==='next'){st.i++;if(st.i>=n){const sc=Q.qs.reduce((s,q,j)=>s+(st.ans[j]===q.a?1:0),0);gcTrack('quiz-'+key+'-finish-'+sc+'of'+n,'Quiz finished: '+Q.title,true);}renderQuiz(key);
+      if(window.matchMedia('(max-width:1150px)').matches&&info.getBoundingClientRect().top<0)info.scrollIntoView({block:'start'});}
+    else if(w==='retry')openQuiz(key,true);
+    else if(w==='back'){Q.back&&Q.back();}
+    syncQuizBtn(key);});
+  syncQuizBtn(key);
 }
 
 /* ======================================================================
@@ -918,8 +972,36 @@ ap.info={
 ap.onPick=id=>{ap.selected=id;id?showInfo(ap.info[id]):ap.intro();};
 ap.intro=()=>showInfo(ap.selected?ap.info[ap.selected]:{name:'The action potential',group:'Neurophysiology',color:'#5eead4',lead:'A brief, all-or-none electrical signal that travels down the axon. Press Stimulate and watch the wave of color move along the membrane while ions cross it.',
   extra:`<h4>Legend</h4><div class="legend"><span class="dot" style="background:#ffb020"></span>Na⁺ ions (mostly outside)<span class="dot" style="background:#c08cff"></span>K⁺ ions (mostly inside)<span class="dot" style="background:#ff5d5d"></span>Voltage-gated Na⁺ channel<span class="dot" style="background:#5b8cff"></span>Voltage-gated K⁺ channel</div>
-  <h4>Experiments to try</h4><ul><li>Lower the stimulus below 15 mV: no spike at all (all-or-none).</li><li>Turn on <b>Myelinated</b> and compare how fast the signal reaches the recording electrode.</li><li>Pause mid-spike and click a channel to see what state it is in.</li></ul>`,
+  <h4>Experiments to try</h4><ul><li>Lower the stimulus below 15 mV: no spike at all (all-or-none).</li><li>Turn on <b>Myelinated</b> and compare how fast the signal reaches the recording electrode.</li><li>Pause mid-spike and click a channel to see what state it is in.</li><li>Ready? Take the 8-question quiz under <b>Test yourself</b>.</li></ul>`,
   fact:'Real myelinated axons conduct up to ~120 m/s, roughly 50–100× faster than thin unmyelinated ones. The speed difference is shrunk here so you can see it.'});
+QZ.ap={title:'Action potential quiz',group:'Test yourself',color:'#5eead4',perfect:'Perfect score. You know your action potentials.',
+ back:()=>{ap.selected=null;ap.intro();},
+ qs:[
+ {q:'At rest (about −70 mV), what mainly makes the inside of the axon negative?',
+  opts:['Na⁺ leaking in through voltage-gated Na⁺ channels','K⁺ leaking out through open K⁺ leak channels','The Na⁺/K⁺ pump moving 3 Na⁺ out for every 2 K⁺ in','Cl⁻ being pumped into the cell'],a:1,
+  why:'At rest the membrane is much more permeable to K⁺ than to Na⁺. K⁺ leaks out down its concentration gradient and leaves the inside negative, pulling the voltage close to K⁺’s equilibrium potential (about −90 mV). The pump is what keeps the gradients in place, but it only adds a few mV directly.'},
+ {q:'What causes the rising phase of the action potential?',
+  opts:['Voltage-gated Na⁺ channels open and Na⁺ rushes into the cell','Voltage-gated K⁺ channels open and K⁺ rushes into the cell','The Na⁺/K⁺ pump suddenly speeds up','Ligand-gated Ca²⁺ channels open'],a:0,
+  why:'Once threshold is reached, voltage-gated Na⁺ channels open and Na⁺ flows in. That depolarizes the membrane further, which opens even more Na⁺ channels: a positive-feedback loop. The inside swings positive (about +35 mV in this model).'},
+ {q:'A stimulus nudges the axon from −70 mV up to −60 mV and then stops. What happens?',
+  opts:['A small action potential, about half the normal size','A full-size action potential that just travels more slowly','No action potential: the small depolarization fades away','The axon hyperpolarizes to −80 mV'],a:2,
+  why:'−60 mV never reaches the −55 mV threshold, so no spike fires. Below threshold the change is a graded potential that shrinks with time and distance. Above threshold every spike is the same size (all-or-none); a stronger stimulus makes the neuron fire more often, not bigger spikes. Try it: set the stimulus slider to 10 mV.'},
+ {q:'Which two events bring the voltage back down during the falling phase?',
+  opts:['Na⁺ channels reopen and K⁺ channels close','Na⁺ channels inactivate and voltage-gated K⁺ channels let K⁺ flow out','The Na⁺/K⁺ pump quickly pumps out the Na⁺ that came in','Cl⁻ channels open and Cl⁻ flows out of the cell'],a:1,
+  why:'The Na⁺ channel’s inactivation gate shuts within about a millisecond, stopping Na⁺ entry, while the slower voltage-gated K⁺ channels open and K⁺ leaves. The pump is not needed for this: only a tiny fraction of the ions actually cross the membrane during one spike.'},
+ {q:'Why does the voltage briefly dip below rest (the undershoot, or after-hyperpolarization)?',
+  opts:['Voltage-gated K⁺ channels are slow to close, so extra K⁺ keeps leaving','Na⁺ channels stay open longer than normal','The Na⁺/K⁺ pump runs out of ATP','Extra Na⁺ gets pumped into the cell'],a:0,
+  why:'For a moment more K⁺ channels are open than at rest, so the membrane is pulled even closer to K⁺’s equilibrium potential (about −90 mV). As those channels close, the voltage drifts back to −70 mV.'},
+ {q:'During the absolute refractory period, a second stimulus will…',
+  opts:['fire a second action potential if it is strong enough','fire a smaller second action potential','not fire another action potential, no matter how strong','send an action potential backwards up the axon'],a:2,
+  why:'Most voltage-gated Na⁺ channels are inactivated and cannot reopen until the membrane repolarizes and they reset (roughly 1–2 ms). This is also why the signal travels one way: the patch it just left is refractory.'},
+ {q:'Just after the absolute refractory period, during the undershoot, what does it take to fire another action potential?',
+  opts:['Nothing special: a normal stimulus works just like at rest','A stronger-than-normal stimulus','A stimulus applied at the axon terminal instead','It is impossible until the pump restores the ion gradients'],a:1,
+  why:'This is the relative refractory period. Some Na⁺ channels have recovered, but extra K⁺ channels are still open and the membrane sits below rest, further from threshold. A bigger push can still get it there.'},
+ {q:'How does myelin make conduction faster?',
+  opts:['It conducts electricity along the axon like copper wire','It adds extra Na⁺ channels underneath the sheath','It makes each action potential bigger','It insulates the axon, so the spike is regenerated only at the nodes of Ranvier and “jumps” between them'],a:3,
+  why:'Myelin (made by oligodendrocytes in the CNS and Schwann cells in the PNS) stops current leaking out, so it spreads quickly under the sheath. Voltage-gated Na⁺ channels are packed at the nodes, where the spike is regenerated. This saltatory conduction is faster and uses less energy. Switch to Myelinated and compare.'}
+ ]};
 (function(){
   const S=ap.side;
   S.innerHTML=`<div class="sec"><button class="btn big" id="apStim" style="width:100%">⚡ Stimulate</button></div>
@@ -927,7 +1009,9 @@ ap.intro=()=>showInfo(ap.selected?ap.info[ap.selected]:{name:'The action potenti
   <div class="sec"><h3>Axon</h3><div class="btns"><button class="btn on" id="apUn">Unmyelinated</button><button class="btn" id="apMy">Myelinated</button></div></div>
   <div class="sec"><h3>Playback</h3><div class="range"><label style="width:60px">Speed</label><input type="range" id="apSp" min="0.15" max="3" step="0.05" value="1"><span id="apSpV">1.0×</span></div>
    <div class="btns" style="margin-top:6px"><button class="btn" id="apPause">⏸ Pause</button></div>
-   <label class="tog" style="margin-top:8px">Auto-repeat<input type="checkbox" id="apAuto"></label><label class="tog">Labels<input type="checkbox" id="apLab" checked></label></div>`;
+   <label class="tog" style="margin-top:8px">Auto-repeat<input type="checkbox" id="apAuto"></label><label class="tog">Labels<input type="checkbox" id="apLab" checked></label></div>
+  <div class="sec"><h3>Test yourself</h3><button class="btn full" id="apQuiz"></button><p class="muted" style="font-size:12px;margin:6px 0 0">Phases, channels, threshold, refractory periods and myelin. Answers come with explanations.</p></div>`;
+  QZ.ap.btn=S.querySelector('#apQuiz');syncQuizBtn('ap');QZ.ap.btn.onclick=()=>openQuiz('ap');
   S.querySelector('#apStim').onclick=stimulate;
   S.querySelector('#apStr').oninput=e=>{apS.strength=+e.target.value;S.querySelector('#apStrV').textContent=apS.strength+' mV';};
   const setM=m=>{if(busy())apS.stim=null;apS.myel=m;myelG.visible=m;chM.visible=m;chU.visible=!m;S.querySelector('#apUn').classList.toggle('on',!m);S.querySelector('#apMy').classList.toggle('on',m);};
