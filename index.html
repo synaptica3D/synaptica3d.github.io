@@ -73,6 +73,19 @@ input[type=search]{width:100%;background:#0b1222;border:1px solid var(--line);co
 .steps .num{width:22px;height:22px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;font-size:11px;flex:none}
 .steps .item.on .num{background:var(--accent);color:#06221d;border-color:var(--accent)}
 .legend{display:grid;grid-template-columns:auto 1fr;gap:6px 9px;align-items:center;font-size:13px}
+/* quiz */
+.qz .qprog{display:flex;gap:4px;margin:2px 0 14px}
+.qz .qprog i{flex:1;height:4px;border-radius:2px;background:var(--line)}
+.qz .qprog i.ok{background:var(--accent)}.qz .qprog i.no{background:#ff6b81}.qz .qprog i.cur{background:#3b4d75}
+.qz .qq{font-size:15px;font-weight:500;margin:0 0 12px;color:var(--text)}
+.qz .opt{display:block;width:100%;text-align:left;background:var(--panel2);border:1px solid var(--line);color:var(--text);font:14px/1.4 Inter,sans-serif;padding:9px 11px;border-radius:8px;margin-bottom:7px;cursor:pointer}
+.qz .opt:hover:not(:disabled){border-color:#3b4d75}
+.qz .opt:disabled{cursor:default}
+.qz .opt.ok{border-color:var(--accent);background:rgba(94,234,212,.12)}
+.qz .opt.no{border-color:#ff6b81;background:rgba(255,107,129,.12)}
+.qz .why{margin:12px 0;padding:10px 12px;border-radius:0 8px 8px 0;font-size:13px;border-left:3px solid var(--c);background:color-mix(in srgb,var(--c) 9%,transparent);color:#cfd7e8}
+.qz .why b{color:var(--c)}
+.qz .score{font-family:Fraunces,serif;font-size:44px;line-height:1;margin:6px 0 4px}
 /* history */
 #history,#about{height:calc(100vh - 58px);overflow-y:auto;display:none;padding:34px 24px 60px}
 #history.on,#about.on{display:block}
@@ -294,6 +307,47 @@ function showInfo(o){
   if(o.extra)h+=o.extra;
   if(o.fact)h+=`<div class="fact"><b>Quick fact:</b> ${o.fact}</div>`;
   info.innerHTML=h;info.scrollTop=0;
+}
+
+/* quiz engine (shown in the info panel; reusable by any tab) */
+const QZ={};
+function quizBtnLabel(key){const Q=QZ[key],st=Q.st;if(!st)return `📝 Take the quiz (${Q.qs.length} questions)`;if(st.i>=Q.qs.length)return '📝 See quiz results';return `📝 Resume quiz (${st.i+1}/${Q.qs.length})`;}
+function syncQuizBtn(key){const b=QZ[key].btn;if(b)b.textContent=quizBtnLabel(key);}
+function openQuiz(key,restart){
+  const Q=QZ[key];
+  if(restart||!Q.st){Q.st={i:0,ans:[]};gcTrack('quiz-'+key+'-start','Quiz start: '+Q.title,true);}
+  renderQuiz(key);
+  if(window.matchMedia('(max-width:1150px)').matches)info.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function renderQuiz(key){
+  const Q=QZ[key],st=Q.st,n=Q.qs.length,c=Q.color||'#5eead4';
+  const prog=`<div class="qprog">${Q.qs.map((q,j)=>`<i class="${st.ans[j]!=null?(st.ans[j]===q.a?'ok':'no'):(j===st.i?'cur':'')}"></i>`).join('')}</div>`;
+  let h=`<div class="qz"><div class="tag" style="--c:${c}">${Q.group}</div><h2>${Q.title}</h2>${prog}`;
+  if(st.i>=n){
+    const sc=Q.qs.reduce((s,q,j)=>s+(st.ans[j]===q.a?1:0),0);
+    const msg=sc===n?(Q.perfect||'Perfect score!'):sc>=n*0.75?'Nice work. Review the ones you missed below.':sc>=n*0.5?'Getting there. Replay the model and try the missed ones again.':'Worth another look. Step through the model slowly (try Pause) and retry.';
+    h+=`<div class="score">${sc}/${n}</div><p class="lead">${msg}</p>`;
+    const missed=Q.qs.map((q,j)=>[q,j]).filter(([q,j])=>st.ans[j]!==q.a);
+    if(missed.length)h+=`<h4>Review</h4>`+missed.map(([q])=>`<div class="why" style="--c:#ff6b81"><p style="margin:0 0 6px;color:var(--text)">${q.q}</p><b>Answer:</b> ${q.opts[q.a]}<br><span class="muted">${q.why}</span></div>`).join('');
+    h+=`<div class="btns" style="margin-top:14px"><button class="btn big" data-q="retry">↻ Try again</button><button class="btn" data-q="back">Back to the model</button></div></div>`;
+    info.innerHTML=h;info.scrollTop=0;
+  }else{
+    const q=Q.qs[st.i],a=st.ans[st.i],done=a!=null;
+    h+=`<p class="muted" style="font-size:12px;margin:0 0 4px">Question ${st.i+1} of ${n}</p><p class="qq">${q.q}</p>`;
+    h+=q.opts.map((o,k)=>`<button class="opt${done&&k===q.a?' ok':''}${done&&k===a&&a!==q.a?' no':''}" data-k="${k}"${done?' disabled':''}>${String.fromCharCode(65+k)}. ${o}</button>`).join('');
+    if(done)h+=`<div class="why" style="--c:${a===q.a?'#5eead4':'#ff6b81'}"><b>${a===q.a?'Correct!':'Not quite.'}</b> ${q.why}</div><div class="btns"><button class="btn big" data-q="next">${st.i+1<n?'Next question →':'See my score →'}</button><button class="btn" data-q="back">Back to the model</button></div>`;
+    else h+=`<div class="btns" style="margin-top:6px"><button class="btn" data-q="back">Back to the model</button></div>`;
+    h+='</div>';
+    const keep=info.scrollTop;info.innerHTML=h;info.scrollTop=done?keep:0;
+  }
+  info.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{if(st.ans[st.i]!=null)return;st.ans[st.i]=+b.dataset.k;renderQuiz(key);});
+  info.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{const w=b.dataset.q;
+    if(w==='next'){st.i++;if(st.i>=n){const sc=Q.qs.reduce((s,q,j)=>s+(st.ans[j]===q.a?1:0),0);gcTrack('quiz-'+key+'-finish-'+sc+'of'+n,'Quiz finished: '+Q.title,true);}renderQuiz(key);
+      if(window.matchMedia('(max-width:1150px)').matches&&info.getBoundingClientRect().top<0)info.scrollIntoView({block:'start'});}
+    else if(w==='retry')openQuiz(key,true);
+    else if(w==='back'){Q.back&&Q.back();}
+    syncQuizBtn(key);});
+  syncQuizBtn(key);
 }
 
 /* ======================================================================
@@ -768,12 +822,45 @@ function updNeuron(dt){
 neu.update=updNeuron;
 neu.onPick=id=>{neu.selected=id;showInfo(id?NPART[id]:NTYPES[nType]);};
 neu.intro=()=>showInfo(neu.selected?NPART[neu.selected]:NTYPES[nType]);
+QZ.neu={title:'Types of neurons quiz',group:'Test yourself',color:'#ffb86b',perfect:'Perfect score. You can tell your neurons apart.',
+ back:()=>{neu.selected=null;neu.intro();},
+ qs:[
+ {q:'A neuron has one axon and many dendrites coming off its cell body. What type is it?',
+  opts:['Bipolar','Multipolar','Pseudounipolar','Unipolar'],a:1,
+  why:'Multipolar neurons have a single axon plus many dendrites. They are the most common type in the CNS: spinal motor neurons, pyramidal cells and Purkinje cells are all multipolar.'},
+ {q:'Where are the cell bodies of pseudounipolar sensory neurons, such as those carrying touch and pain from the skin?',
+  opts:['In the ventral horn of the spinal cord','In the cerebellar cortex','In the dorsal root ganglia, just outside the spinal cord','In the retina'],a:2,
+  why:'Pseudounipolar neurons sit in the dorsal root ganglia (and cranial nerve ganglia). One stem leaves the soma and splits in a T: a peripheral branch runs out to the skin or muscle and a central branch runs into the spinal cord. Select Pseudounipolar and fire a signal to see it skip the soma.'},
+ {q:'Retinal bipolar cells carry signals from photoreceptors to which cells?',
+  opts:['Retinal ganglion cells','Purkinje cells','Motor neurons','Rods and cones in the other eye'],a:0,
+  why:'Light → photoreceptors (rods and cones) → bipolar cells → ganglion cells. Ganglion cell axons form the optic nerve. Bipolar neurons have one dendrite and one axon on opposite sides of the soma.'},
+ {q:'Which neuron is the main excitatory, glutamate-releasing cell of the cerebral cortex and hippocampus?',
+  opts:['Purkinje cell','Retinal bipolar cell','Dorsal root ganglion neuron','Pyramidal neuron'],a:3,
+  why:'Pyramidal neurons have a triangle-shaped soma, a long apical dendrite pointing toward the brain surface and a skirt of basal dendrites. They release glutamate and send long-range output to other cortical areas, the thalamus, brainstem and spinal cord.'},
+ {q:'Which statement about Purkinje cells is correct?',
+  opts:['They release glutamate onto skeletal muscle','They are the only output neurons of the cerebellar cortex, and they release GABA','They are found in the retina and have no axon','They are pseudounipolar sensory neurons'],a:1,
+  why:'Purkinje cells are the sole output of the cerebellar cortex. They are inhibitory (GABA) and project mainly to the deep cerebellar nuclei. Their dendritic tree is huge but flat: rotate the model to see it edge-on.'},
+ {q:'A spinal motor neuron that makes a skeletal muscle contract has its cell body in the ___ and releases ___ at the neuromuscular junction.',
+  opts:['dorsal horn; glutamate','dorsal root ganglion; GABA','ventral horn; acetylcholine','cerebellum; dopamine'],a:2,
+  why:'Lower motor neurons sit in the ventral (anterior) horn of the spinal cord. Their axons leave through the ventral root and release acetylcholine onto nicotinic receptors on the muscle fiber.'},
+ {q:'In which part of a typical neuron is an action potential usually started?',
+  opts:['The axon hillock / initial segment','The dendritic spines','The nucleus','The axon terminals'],a:0,
+  why:'The axon initial segment, just past the hillock, has the highest density of voltage-gated Na⁺ channels, so it has the lowest threshold. If the summed graded potentials depolarize it to about −55 mV, the spike starts here and travels down the axon.'},
+ {q:'Dendrites mainly…',
+  opts:['fire all-or-none action potentials down to the terminals','store neurotransmitter in synaptic vesicles','make myelin for the axon','receive synaptic input and produce graded potentials (EPSPs and IPSPs)'],a:3,
+  why:'Dendrites are the input side of the neuron. They are covered in synapses (many on dendritic spines) and produce graded potentials that spread to the soma and add up. Vesicles are stored in the axon terminals.'},
+ {q:'What makes the myelin sheath on a peripheral nerve axon, such as the sciatic nerve?',
+  opts:['Oligodendrocytes','Schwann cells','Astrocytes','The axon itself'],a:1,
+  why:'Schwann cells myelinate axons in the PNS, each wrapping one segment of one axon. In the CNS the job is done by oligodendrocytes, and one oligodendrocyte can myelinate segments of many axons.'}
+ ]};
 (function(){
   const S=neu.side;
   S.innerHTML=`<div class="sec"><h3>Choose a neuron</h3><div id="nTypes"></div></div>
   <div class="sec"><button class="btn big" id="nFire" style="width:100%">⚡ Fire a signal</button><p class="muted" style="font-size:12px;margin:8px 0 0">Watch input travel through dendrites → soma → axon → terminals. On myelinated axons the pulse jumps between nodes.</p></div>
   <div class="sec"><h3>Parts (click in 3D or here)</h3><div class="list" id="nParts"></div></div>
-  <div class="sec"><label class="tog">Labels<input type="checkbox" id="nLab" checked></label><label class="tog">Auto-rotate<input type="checkbox" id="nRot"></label></div>`;
+  <div class="sec"><label class="tog">Labels<input type="checkbox" id="nLab" checked></label><label class="tog">Auto-rotate<input type="checkbox" id="nRot"></label></div>
+  <div class="sec"><h3>Test yourself</h3><button class="btn full" id="nQuiz"></button><p class="muted" style="font-size:12px;margin:6px 0 0">Name the neuron type, where it lives and what its parts do. Answers come with explanations.</p></div>`;
+  QZ.neu.btn=S.querySelector('#nQuiz');syncQuizBtn('neu');QZ.neu.btn.onclick=()=>openQuiz('neu');
   const tw=S.querySelector('#nTypes');
   for(const k in NTYPES){const b=el('div','item'+(k===nType?' on':''),`<div><b>${NTYPES[k].label}</b><div class="muted" style="font-size:12px">${NTYPES[k].sub}</div></div>`);b.dataset.k=k;
     b.onclick=()=>{gcTrack('neuron-'+k,'Neuron: '+NTYPES[k].name,true);nType=k;tw.querySelectorAll('.item').forEach(e=>e.classList.toggle('on',e.dataset.k===k));buildNeuron(k);renderParts();};tw.appendChild(b);}
